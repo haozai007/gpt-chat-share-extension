@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GPT Chat Share</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <header>
+        <p class="eyebrow">GPT CHAT SHARE</p>
+        <h1>选择想分享的对话</h1>
+      </header>
+
+      <section class="status-card" aria-live="polite">
+        <span class="status-dot" id="statusDot"></span>
+        <div>
+          <p class="status-title" id="statusTitle">正在连接当前页面</p>
+          <p class="status-detail" id="statusDetail">请稍候</p>
+        </div>
+      </section>
+
+      <section class="counter">
+        <strong id="selectedCount">0</strong>
+        <span>段内容已选中</span>
+      </section>
+
+      <div class="actions">
+        <button class="primary" id="toggleButton" type="button">开始选择</button>
+        <button class="primary generate" id="previewButton" type="button">生成分享图</button>
+        <button class="secondary" id="clearButton" type="button">清空选择</button>
+      </div>
+
+      <p class="tip">选好内容后，进入预览页编辑、复制或下载长图。</p>
+    </main>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

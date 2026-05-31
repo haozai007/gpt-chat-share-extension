@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>预览分享图 · GPT Chat Share</title>
+    <link rel="stylesheet" href="preview.css" />
+  </head>
+  <body>
+    <header class="toolbar">
+      <div>
+        <p class="eyebrow">GPT CHAT SHARE</p>
+        <h1>编辑你的分享图</h1>
+      </div>
+      <div class="toolbar-actions">
+        <button class="secondary" id="copyButton" type="button">复制 Markdown</button>
+        <button class="primary" id="downloadButton" type="button">下载 PNG 长图</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <aside class="settings">
+        <section class="panel">
+          <h2>分享信息</h2>
+          <label>
+            <span>标题</span>
+            <input id="titleInput" maxlength="42" />
+          </label>
+          <label>
+            <span>副标题</span>
+            <input id="subtitleInput" maxlength="72" />
+          </label>
+        </section>
+
+        <section class="panel privacy">
+          <div class="panel-heading">
+            <h2>隐私扫描</h2>
+            <span class="scan-badge" id="scanBadge">扫描中</span>
+          </div>
+          <p class="scan-summary" id="scanSummary">正在检查可能需要隐藏的内容。</p>
+          <div class="privacy-actions">
+            <button class="mask" id="maskButton" type="button">一键遮盖</button>
+            <button class="text-button" id="restoreButton" type="button" disabled>撤销遮盖</button>
+          </div>
+          <ul>
+            <li>姓名、手机号和邮箱</li>
+            <li>公司内部信息</li>
+            <li>API Key、密码和私密链接</li>
+          </ul>
+          <p>自动扫描只能辅助检查。请在右侧文本框中确认并修改内容。</p>
+        </section>
+      </aside>
+
+      <section class="preview-shell">
+        <div class="share-card" id="shareCard">
+          <header class="share-header">
+            <p>GPT CHAT SHARE</p>
+            <h2 id="previewTitle"></h2>
+            <span id="previewSubtitle"></span>
+          </header>
+          <div id="turnList"></div>
+          <footer>Shared conversation excerpt · Local only</footer>
+        </div>
+      </section>
+    </main>
+
+    <div class="toast" id="toast" hidden></div>
+    <script src="preview.js"></script>
+  </body>
+</html>

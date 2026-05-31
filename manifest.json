@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "GPT Chat Share",
+  "description": "Select ChatGPT messages, copy them, and export a shareable long image.",
+  "version": "0.4.0",
+  "permissions": ["activeTab", "storage", "clipboardWrite"],
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "GPT Chat Share"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://chatgpt.com/*"],
+      "js": ["content/selector.js"],
+      "css": ["content/selector.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}
