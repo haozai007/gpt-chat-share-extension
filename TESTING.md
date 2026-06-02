@@ -31,8 +31,12 @@ Use an answer containing:
 - `##`-style headings rendered by ChatGPT.
 - Inline code such as `.pptx`.
 - A link and a horizontal divider.
+- A table with a header row and several body rows.
 
 Confirm that the preview page and downloaded PNG preserve visible hierarchy instead of turning each line into an oversized plain-text paragraph.
+Confirm that tables keep visible columns, borders, header styling, and wrapped cell text in the downloaded PNG.
+Confirm that copied Markdown contains pipe-delimited table rows and a `| --- |` divider row instead of concatenated cell text.
+Confirm that a table nested inside multiple `<div>` containers renders identically in the preview page and downloaded PNG.
 
 ## Privacy flow
 

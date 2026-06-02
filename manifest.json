@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "GPT Chat Share",
   "description": "Select ChatGPT messages, copy them, and export a shareable long image.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "permissions": ["activeTab", "storage", "clipboardWrite"],
   "action": {
     "default_popup": "popup/popup.html",

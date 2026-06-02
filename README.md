@@ -2,7 +2,7 @@
 
 Select ChatGPT conversation excerpts and export them locally as formatted Markdown or shareable PNG long screenshots.
 
-GPT Chat Share is a Manifest V3 browser extension for Chrome and Microsoft Edge. It preserves rich formatting such as headings, paragraphs, lists, links, dividers, inline code, and code blocks instead of flattening conversations into plain text.
+GPT Chat Share is a Manifest V3 browser extension for Chrome and Microsoft Edge. It preserves rich formatting such as headings, paragraphs, lists, tables, links, dividers, inline code, and code blocks instead of flattening conversations into plain text.
 
 ## Features
 
@@ -47,3 +47,5 @@ GPT Chat Share is an independent open-source project. It is not affiliated with 
 ## License
 
 [MIT](LICENSE)
+
+The bundled `html2canvas` dependency is distributed under its own MIT license. See [vendor/html2canvas.LICENSE.txt](vendor/html2canvas.LICENSE.txt).

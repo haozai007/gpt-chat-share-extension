@@ -37,6 +37,21 @@ const DEMO_DRAFT = {
           <li><a href="https://python-pptx.readthedocs.io/">python-pptx 官方文档</a></li>
         </ul>
         <p>这是目前最核心的 PPT 操作库。</p>
+        <h2>不同需求下的建议对比表</h2>
+        <div>
+          <div>
+            <table>
+              <thead>
+                <tr><th>如果你……</th><th>推荐应用</th><th>理由</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>想要体验接近 Krita 的无缝绘画感</td><td>Procreate / Adobe Fresco</td><td>专为 iPad 优化，功能强大</td></tr>
+                <tr><td>有漫画或插画/动画需求</td><td>Clip Studio Paint / MediBang / Ibis Paint X</td><td>漫画专用工具丰富</td></tr>
+                <tr><td>追求向量+光栅混合设计工作</td><td>Affinity Designer / Concepts</td><td>多功能混合绘图工具</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
       `,
     },
   ],
@@ -235,9 +250,38 @@ function saveDraft() {
   }
 }
 
+function escapeMarkdownTableCell(text) {
+  return text
+    .replace(/\|/g, "\\|")
+    .replace(/\r?\n+/g, "<br>")
+    .trim();
+}
+
+function tableToMarkdown(table) {
+  const rows = Array.from(table.querySelectorAll("tr")).map((row) => {
+    return Array.from(row.children).map((cell) => escapeMarkdownTableCell(cell.textContent));
+  });
+
+  if (!rows.length) {
+    return "";
+  }
+
+  const columnCount = Math.max(...rows.map((row) => row.length));
+  const normalizedRows = rows.map((row) => {
+    return [...row, ...Array.from({ length: columnCount - row.length }, () => "")];
+  });
+  const header = normalizedRows[0];
+  const divider = Array.from({ length: columnCount }, () => "---");
+  const body = normalizedRows.slice(1);
+
+  return [header, divider, ...body]
+    .map((row) => `| ${row.join(" | ")} |`)
+    .join("\n") + "\n\n";
+}
+
 function nodeToMarkdown(node, depth = 0) {
   if (node.nodeType === Node.TEXT_NODE) {
-    return node.textContent;
+    return node.textContent.trim() ? node.textContent : "";
   }
 
   if (node.nodeType !== Node.ELEMENT_NODE) {
@@ -290,6 +334,8 @@ function nodeToMarkdown(node, depth = 0) {
         .split("\n")
         .map((line) => `> ${line}`)
         .join("\n") + "\n\n";
+    case "TABLE":
+      return tableToMarkdown(node);
     default:
       return children;
   }
@@ -315,292 +361,66 @@ function toMarkdown() {
   return sections.filter(Boolean).join("\n\n");
 }
 
-function extractRuns(node, style = {}) {
-  if (node.nodeType === Node.TEXT_NODE) {
-    return [{ text: node.textContent, style }];
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return;
+  } catch {
+    const textarea = document.createElement("textarea");
+
+    textarea.value = text;
+    textarea.style.cssText = "position:fixed;left:-9999px;top:0;";
+    document.body.append(textarea);
+    textarea.focus();
+    textarea.select();
+
+    const copied = document.execCommand("copy");
+    textarea.remove();
+
+    if (!copied) {
+      throw new Error("Clipboard copy failed");
+    }
+  }
+}
+
+async function createLongImage() {
+  await document.fonts?.ready;
+
+  const shareCard = document.querySelector("#shareCard");
+  const exportCard = shareCard.cloneNode(true);
+  const exportHost = document.createElement("div");
+
+  exportHost.style.cssText = "position:fixed;left:-100000px;top:0;width:860px;background:#f6f0e8;";
+  exportCard.style.width = "860px";
+  exportCard.querySelectorAll("[contenteditable]").forEach((element) => {
+    element.removeAttribute("contenteditable");
+    element.removeAttribute("aria-label");
+  });
+  exportHost.append(exportCard);
+  document.body.append(exportHost);
+
+  const width = exportCard.scrollWidth;
+  const height = exportCard.scrollHeight;
+
+  if (height > 30000) {
+    exportHost.remove();
+    throw new Error("Conversation is too long for one PNG");
   }
 
-  if (node.nodeType !== Node.ELEMENT_NODE) {
-    return [];
-  }
-
-  const nextStyle = { ...style };
-
-  if (["STRONG", "B"].includes(node.tagName)) nextStyle.bold = true;
-  if (["EM", "I"].includes(node.tagName)) nextStyle.italic = true;
-  if (node.tagName === "CODE") nextStyle.code = true;
-  if (node.tagName === "A") nextStyle.link = true;
-  if (node.tagName === "BR") return [{ text: "\n", style: nextStyle }];
-
-  return Array.from(node.childNodes).flatMap((child) => extractRuns(child, nextStyle));
-}
-
-function parseBlocks(html) {
-  const template = document.createElement("template");
-  const blocks = [];
-
-  template.innerHTML = html;
-
-  function appendElement(element, depth = 0) {
-    if (element.nodeType === Node.TEXT_NODE) {
-      if (element.textContent.trim()) {
-        blocks.push({ type: "paragraph", runs: [{ text: element.textContent, style: {} }] });
-      }
-      return;
-    }
-
-    if (element.nodeType !== Node.ELEMENT_NODE) return;
-
-    if (["UL", "OL"].includes(element.tagName)) {
-      Array.from(element.children).forEach((item, index) => {
-        const itemRuns = Array.from(item.childNodes)
-          .filter((child) => child.nodeType !== Node.ELEMENT_NODE || !["UL", "OL"].includes(child.tagName))
-          .flatMap((child) => extractRuns(child));
-
-        blocks.push({
-          type: "list",
-          depth,
-          marker: element.tagName === "OL" ? `${index + 1}.` : "•",
-          runs: itemRuns.filter((run) => run.text.trim()),
-        });
-        Array.from(item.children)
-          .filter((child) => ["UL", "OL"].includes(child.tagName))
-          .forEach((child) => appendElement(child, depth + 1));
-      });
-      return;
-    }
-
-    if (/^H[1-4]$/.test(element.tagName)) {
-      blocks.push({ type: element.tagName.toLowerCase(), runs: extractRuns(element) });
-      return;
-    }
-
-    if (element.tagName === "HR") {
-      blocks.push({ type: "hr" });
-      return;
-    }
-
-    if (element.tagName === "PRE") {
-      blocks.push({ type: "pre", runs: [{ text: element.textContent, style: { code: true } }] });
-      return;
-    }
-
-    if (element.tagName === "BLOCKQUOTE") {
-      blocks.push({ type: "quote", runs: extractRuns(element) });
-      return;
-    }
-
-    if (["P", "DIV"].includes(element.tagName)) {
-      const runs = extractRuns(element);
-      if (runs.some((run) => run.text.trim())) blocks.push({ type: "paragraph", runs });
-      return;
-    }
-
-    if (element.tagName === "TABLE") {
-      Array.from(element.querySelectorAll("tr")).forEach((row) => {
-        blocks.push({
-          type: "paragraph",
-          runs: [{ text: Array.from(row.children).map((cell) => cell.textContent.trim()).join("  |  "), style: {} }],
-        });
-      });
-      return;
-    }
-
-    Array.from(element.childNodes).forEach((child) => appendElement(child, depth));
-  }
-
-  Array.from(template.content.childNodes).forEach((child) => appendElement(child));
-  return blocks;
-}
-
-function roundedRect(context, x, y, width, height, radius) {
-  context.beginPath();
-  context.roundRect(x, y, width, height, radius);
-  context.fill();
-  context.stroke();
-}
-
-function blockMetrics(block) {
-  const metrics = {
-    paragraph: { fontSize: 28, lineHeight: 46, before: 0, after: 18 },
-    list: { fontSize: 28, lineHeight: 44, before: 0, after: 5 },
-    h1: { fontSize: 42, lineHeight: 58, before: 26, after: 14, bold: true },
-    h2: { fontSize: 38, lineHeight: 54, before: 24, after: 12, bold: true },
-    h3: { fontSize: 33, lineHeight: 48, before: 20, after: 10, bold: true },
-    h4: { fontSize: 30, lineHeight: 46, before: 18, after: 8, bold: true },
-    quote: { fontSize: 27, lineHeight: 44, before: 8, after: 16 },
-    pre: { fontSize: 23, lineHeight: 38, before: 8, after: 18 },
-    hr: { before: 18, after: 18, height: 2 },
-  };
-
-  return metrics[block.type] || metrics.paragraph;
-}
-
-function setFont(context, style, metrics) {
-  const weight = style.bold || metrics.bold ? "700" : "400";
-  const italic = style.italic ? "italic " : "";
-  const family = style.code ? '"SFMono-Regular", Consolas, monospace' : '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-
-  context.font = `${italic}${weight} ${metrics.fontSize}px ${family}`;
-}
-
-function wrapRuns(context, runs, maxWidth, metrics) {
-  const lines = [[]];
-  let width = 0;
-
-  runs.forEach((run) => {
-    Array.from(run.text).forEach((character) => {
-      if (character === "\n") {
-        lines.push([]);
-        width = 0;
-        return;
-      }
-
-      setFont(context, run.style, metrics);
-      const characterWidth = context.measureText(character).width;
-
-      if (width && width + characterWidth > maxWidth) {
-        lines.push([]);
-        width = 0;
-      }
-
-      lines.at(-1).push({ character, width: characterWidth, style: run.style });
-      width += characterWidth;
+  try {
+    return await html2canvas(exportCard, {
+      backgroundColor: "#f6f0e8",
+      height,
+      logging: false,
+      scale: 2,
+      useCORS: false,
+      width,
+      windowHeight: height,
+      windowWidth: width,
     });
-  });
-
-  return lines;
-}
-
-function measureBlock(context, block, maxWidth) {
-  const metrics = blockMetrics(block);
-
-  if (block.type === "hr") return metrics.before + metrics.height + metrics.after;
-
-  const indent = block.type === "list" ? 38 + block.depth * 28 : block.type === "quote" ? 18 : 0;
-  const padding = block.type === "pre" ? 30 : 0;
-  const lines = wrapRuns(context, block.runs, maxWidth - indent - padding, metrics);
-  return metrics.before + lines.length * metrics.lineHeight + metrics.after + padding;
-}
-
-function drawBlock(context, block, x, top, width) {
-  const metrics = blockMetrics(block);
-
-  if (block.type === "hr") {
-    context.strokeStyle = "#ded4c9";
-    context.lineWidth = 2;
-    context.beginPath();
-    context.moveTo(x, top + metrics.before);
-    context.lineTo(x + width, top + metrics.before);
-    context.stroke();
-    return top + metrics.before + metrics.height + metrics.after;
+  } finally {
+    exportHost.remove();
   }
-
-  const indent = block.type === "list" ? 38 + block.depth * 28 : block.type === "quote" ? 18 : 0;
-  const padding = block.type === "pre" ? 30 : 0;
-  const lines = wrapRuns(context, block.runs, width - indent - padding, metrics);
-  let y = top + metrics.before;
-
-  if (block.type === "pre") {
-    context.fillStyle = "#292520";
-    context.strokeStyle = "#292520";
-    roundedRect(context, x, y, width, lines.length * metrics.lineHeight + padding, 15);
-  }
-
-  if (block.type === "quote") {
-    context.fillStyle = "#cdb9a7";
-    context.fillRect(x, y, 5, lines.length * metrics.lineHeight);
-  }
-
-  if (block.type === "list") {
-    context.fillStyle = "#2a2622";
-    context.font = `400 ${metrics.fontSize}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
-    context.fillText(block.marker, x + block.depth * 28, y + metrics.fontSize);
-  }
-
-  lines.forEach((line) => {
-    let cursor = x + indent + (block.type === "pre" ? 15 : 0);
-    const baseline = y + metrics.fontSize + (block.type === "pre" ? 15 : 0);
-
-    line.forEach(({ character, width: characterWidth, style }) => {
-      setFont(context, style, metrics);
-
-      if (style.code && block.type !== "pre") {
-        context.fillStyle = "#eee8e1";
-        context.fillRect(cursor - 2, baseline - metrics.fontSize, characterWidth + 4, metrics.fontSize + 7);
-      }
-
-      context.fillStyle = block.type === "pre" ? "#fffaf4" : style.link ? "#285844" : "#2a2622";
-      context.fillText(character, cursor, baseline);
-      cursor += characterWidth;
-    });
-
-    y += metrics.lineHeight;
-  });
-
-  return top + measureBlock(context, block, width);
-}
-
-function buildTurnLayouts(context) {
-  const cardWidth = 912;
-  const textWidth = cardWidth - 68;
-
-  return draft.turns.map((turn) => {
-    const blocks = parseBlocks(turn.html);
-    const contentHeight = blocks.reduce((height, block) => height + measureBlock(context, block, textWidth), 0);
-    return { ...turn, blocks, height: 104 + contentHeight + 20 };
-  });
-}
-
-function createLongImage() {
-  const canvas = document.createElement("canvas");
-  const context = canvas.getContext("2d");
-  const turns = buildTurnLayouts(context);
-  const width = 1080;
-  const height = 260 + turns.reduce((total, turn) => total + turn.height + 24, 0) + 80;
-
-  if (height > 30000) throw new Error("Conversation is too long for one PNG");
-
-  canvas.width = width;
-  canvas.height = height;
-  context.fillStyle = "#f6f0e8";
-  context.fillRect(0, 0, width, height);
-  context.fillStyle = "#786c61";
-  context.font = '800 18px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-  context.fillText("GPT CHAT SHARE", 84, 80);
-  context.fillStyle = "#24211d";
-  context.font = '700 54px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-  context.fillText(draft.title, 84, 150);
-  context.fillStyle = "#786c61";
-  context.font = '24px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-  context.fillText(draft.subtitle, 84, 198);
-
-  let top = 240;
-
-  turns.forEach((turn) => {
-    context.fillStyle = "#fffaf4";
-    context.strokeStyle = "#eadfd2";
-    context.lineWidth = 2;
-    roundedRect(context, 84, top, 912, turn.height, 28);
-    context.fillStyle = turn.role === "user" ? "#285844" : "#8a5a36";
-    context.strokeStyle = context.fillStyle;
-    roundedRect(context, 118, top + 26, 88, 42, 21);
-    context.fillStyle = "#ffffff";
-    context.font = '700 18px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-    context.fillText(roleLabel(turn.role), 142, top + 54);
-
-    let contentTop = top + 94;
-    turn.blocks.forEach((block) => {
-      contentTop = drawBlock(context, block, 118, contentTop, 844);
-    });
-    top += turn.height + 24;
-  });
-
-  context.fillStyle = "#8a7e73";
-  context.font = '20px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-  context.textAlign = "center";
-  context.fillText("Shared conversation excerpt · Local only", width / 2, height - 42);
-  return canvas;
 }
 
 titleInput.addEventListener("input", () => {
@@ -620,7 +440,7 @@ restoreButton.addEventListener("click", restoreMaskedContent);
 
 copyButton.addEventListener("click", async () => {
   try {
-    await navigator.clipboard.writeText(toMarkdown());
+    await copyText(toMarkdown());
     showToast("Markdown 已复制");
   } catch {
     showToast("复制失败，请检查浏览器剪贴板权限");
@@ -646,8 +466,9 @@ downloadButton.addEventListener("click", async () => {
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       showToast("PNG 长图已下载");
     }, "image/png");
-  } catch {
-    showToast("长图生成失败，请减少内容后重试");
+  } catch (error) {
+    console.error(error);
+    showToast(`长图生成失败：${error.message}`);
   }
 });
 
