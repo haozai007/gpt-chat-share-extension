@@ -75,6 +75,7 @@ const previewSubtitle = document.querySelector("#previewSubtitle");
 const turnList = document.querySelector("#turnList");
 const copyButton = document.querySelector("#copyButton");
 const downloadButton = document.querySelector("#downloadButton");
+const xhsDownloadButton = document.querySelector("#xhsDownloadButton");
 const scanBadge = document.querySelector("#scanBadge");
 const scanSummary = document.querySelector("#scanSummary");
 const maskButton = document.querySelector("#maskButton");
@@ -83,6 +84,10 @@ const toast = document.querySelector("#toast");
 
 let draft = structuredClone(DEMO_DRAFT);
 let restorePoint = null;
+const XHS_WIDTH = 1080;
+const XHS_HEIGHT = 1440;
+const XHS_CONTENT_HEIGHT = 1300;
+const XHS_PAGE_LIMIT = 20;
 
 function escapeHtml(text) {
   const element = document.createElement("div");
@@ -115,6 +120,25 @@ function showToast(message) {
 
 function roleLabel(role) {
   return role === "user" ? "提问" : "回答";
+}
+
+function getAvatarUrl() {
+  if (typeof chrome !== "undefined" && chrome.runtime?.getURL) {
+    return chrome.runtime.getURL("assets/avatar.png");
+  }
+
+  return "../assets/avatar.png";
+}
+
+function getPrimaryQuestion() {
+  return draft.turns.find((turn) => turn.role === "user")?.content || draft.title || "AI 对话精选";
+}
+
+function buildFileSafeName(text) {
+  return text
+    .replace(/[\\/:*?"<>|]/g, "")
+    .replace(/\s+/g, "-")
+    .slice(0, 28) || "gpt-chat-share";
 }
 
 function syncHeadings() {
@@ -423,6 +447,325 @@ async function createLongImage() {
   }
 }
 
+function createXhsShell(kind, pageNumber, totalPages) {
+  const page = document.createElement("section");
+  const frame = document.createElement("div");
+  const pageMeta = document.createElement("div");
+
+  page.className = `xhs-page xhs-${kind}`;
+  frame.className = "xhs-frame";
+  pageMeta.className = "xhs-page-meta";
+  pageMeta.textContent = `${String(pageNumber).padStart(2, "0")} / ${String(totalPages).padStart(2, "0")}`;
+  page.append(frame, pageMeta);
+  return { page, frame };
+}
+
+function createXhsCover(totalPages) {
+  const { page, frame } = createXhsShell("cover", 1, totalPages);
+  const title = getPrimaryQuestion().replace(/\s+/g, " ").slice(0, 86);
+
+  frame.classList.add("share-card", "xhs-cover-card");
+  frame.innerHTML = `
+    <header class="share-header xhs-cover-header">
+      <div>
+        <p>GPT CHAT SHARE</p>
+        <h2>${escapeHtml(title)}</h2>
+        <span>${escapeHtml(draft.subtitle || "整理成适合转发阅读的对话切片")}</span>
+      </div>
+      <img class="xhs-cover-logo" alt="AI 苏坡爱豆头像" src="${getAvatarUrl()}">
+    </header>
+    <div class="xhs-cover-summary">
+      <span>小红书图集</span>
+      <strong>共 ${totalPages} 页</strong>
+    </div>
+    <footer>Shared conversation excerpt · Local only</footer>
+  `;
+
+  return page;
+}
+
+function createXhsTurnArticle(turn, index, html = turn.html, continued = false) {
+  const article = document.createElement("article");
+  const role = document.createElement("span");
+  const content = document.createElement("div");
+
+  article.className = `turn ${turn.role === "user" ? "user" : "assistant"} xhs-page-turn`;
+  role.className = "role";
+  role.textContent = roleLabel(turn.role);
+  content.className = "rich-content";
+  content.innerHTML = html;
+  article.append(role, content);
+  return article;
+}
+
+function getTurnHtmlNodes(turn) {
+  const template = document.createElement("template");
+
+  template.innerHTML = turn.html;
+
+  const nodes = Array.from(template.content.childNodes).filter((node) => {
+    if (node.nodeType === Node.ELEMENT_NODE && node.tagName === "HR") {
+      return false;
+    }
+
+    return node.textContent?.trim() || node.nodeType === Node.ELEMENT_NODE;
+  });
+
+  const htmlNodes = nodes.map((node) => {
+    const wrapper = document.createElement("div");
+
+    wrapper.append(node.cloneNode(true));
+    return wrapper.innerHTML;
+  });
+
+  return htmlNodes.length ? htmlNodes : [turn.html];
+}
+
+function createXhsMeasurementBody(exportHost) {
+  const { page, frame } = createXhsShell("content", 1, 1);
+  const body = document.createElement("div");
+
+  page.classList.add("xhs-measure-page");
+  frame.classList.add("share-card", "xhs-content-card");
+  body.className = "xhs-content-body";
+  frame.append(body);
+  exportHost.append(page);
+  return { body, page };
+}
+
+function buildXhsTurnChunks(turn, index, measureBody) {
+  const nodes = getTurnHtmlNodes(turn);
+
+  if (turn.role === "user" || nodes.length <= 1) {
+    return [turn.html];
+  }
+
+  const chunks = [];
+  let currentNodes = [];
+
+  nodes.forEach((nodeHtml) => {
+    const candidateNodes = [...currentNodes, nodeHtml];
+    const candidate = createXhsTurnArticle(turn, index, candidateNodes.join(""));
+
+    measureBody.replaceChildren(candidate);
+
+    if (candidate.scrollHeight > XHS_CONTENT_HEIGHT && currentNodes.length) {
+      chunks.push(currentNodes.join(""));
+      currentNodes = [nodeHtml];
+    } else {
+      currentNodes = candidateNodes;
+    }
+  });
+
+  if (currentNodes.length) {
+    chunks.push(currentNodes.join(""));
+  }
+
+  measureBody.replaceChildren();
+  return chunks.length ? chunks : [turn.html];
+}
+
+function getXhsContentTurns() {
+  let skippedFirstQuestion = false;
+
+  return draft.turns.filter((turn) => {
+    if (!skippedFirstQuestion && turn.role === "user") {
+      skippedFirstQuestion = true;
+      return false;
+    }
+
+    return true;
+  });
+}
+
+function getElementOuterHeight(element) {
+  const style = window.getComputedStyle(element);
+  const marginTop = Number.parseFloat(style.marginTop) || 0;
+  const marginBottom = Number.parseFloat(style.marginBottom) || 0;
+
+  return element.offsetHeight + marginTop + marginBottom;
+}
+
+function getChildrenOuterHeight(element) {
+  return Array.from(element.children).reduce((height, child) => {
+    return height + getElementOuterHeight(child);
+  }, 0);
+}
+
+function mergeTinyLastPage(pages) {
+  if (pages.length < 2) {
+    return pages;
+  }
+
+  const lastPage = pages.at(-1);
+  const previousPage = pages.at(-2);
+  const lastBody = lastPage.querySelector(".xhs-content-body");
+  const previousBody = previousPage.querySelector(".xhs-content-body");
+  const lastContentHeight = lastBody ? getChildrenOuterHeight(lastBody) : 0;
+
+  if (!lastBody || !previousBody || lastBody.children.length > 1 || lastContentHeight > 260) {
+    return pages;
+  }
+
+  const originalChildren = Array.from(lastBody.children);
+  const previousRoles = Array.from(previousBody.querySelectorAll(".xhs-page-turn .role"));
+  const previousLastRole = previousRoles.at(-1)?.textContent;
+  const mergedFirstRole = originalChildren[0]?.querySelector(".role")?.textContent;
+  const shouldHideMergedRole = previousLastRole && previousLastRole === mergedFirstRole;
+
+  previousPage.classList.add("xhs-dense-page");
+  if (shouldHideMergedRole) {
+    originalChildren[0].classList.add("xhs-merged-tail");
+  }
+  originalChildren.forEach((child) => previousBody.append(child));
+
+  if (previousBody.scrollHeight > XHS_CONTENT_HEIGHT) {
+    previousPage.classList.add("xhs-extra-dense-page");
+  }
+
+  if (previousBody.scrollHeight > XHS_CONTENT_HEIGHT) {
+    previousPage.classList.remove("xhs-dense-page", "xhs-extra-dense-page");
+    originalChildren[0]?.classList.remove("xhs-merged-tail");
+    originalChildren.forEach((child) => lastBody.append(child));
+    return pages;
+  }
+
+  lastPage.remove();
+  pages.pop();
+  return pages;
+}
+
+function buildXhsContentPages(exportHost, totalPagesHint = 2) {
+  const pages = [];
+  let currentBody = null;
+  const { body: measureBody, page: measurePage } = createXhsMeasurementBody(exportHost);
+
+  function startPage() {
+    const { page, frame } = createXhsShell("content", pages.length + 2, totalPagesHint);
+    const body = document.createElement("div");
+
+    frame.classList.add("share-card", "xhs-content-card");
+    body.className = "xhs-content-body";
+    frame.append(body);
+    exportHost.append(page);
+    pages.push(page);
+    currentBody = body;
+  }
+
+  startPage();
+
+  function appendWithPagination(element) {
+    currentBody.append(element);
+
+    if (
+      currentBody.scrollHeight > XHS_CONTENT_HEIGHT &&
+      currentBody.children.length > 1
+    ) {
+      element.remove();
+      startPage();
+      currentBody.append(element);
+    }
+
+    if (element.scrollHeight > XHS_CONTENT_HEIGHT) {
+      element.classList.add("xhs-page-turn-compact");
+    }
+  }
+
+  getXhsContentTurns().forEach((turn, index) => {
+    buildXhsTurnChunks(turn, index, measureBody).forEach((html, chunkIndex) => {
+      const article = createXhsTurnArticle(turn, index, html, chunkIndex > 0);
+
+      appendWithPagination(article);
+    });
+  });
+
+  measurePage.remove();
+  mergeTinyLastPage(pages);
+
+  if (pages.length > XHS_PAGE_LIMIT) {
+    throw new Error(`内容生成了 ${pages.length} 页，请减少选择内容`);
+  }
+
+  return pages;
+}
+
+function refreshXhsPageNumbers(pages) {
+  const totalPages = pages.length + 1;
+
+  pages.forEach((page, index) => {
+    const pageMeta = page.querySelector(".xhs-page-meta");
+
+    if (pageMeta) {
+      pageMeta.textContent = `${String(index + 2).padStart(2, "0")} / ${String(totalPages).padStart(2, "0")}`;
+    }
+  });
+
+  return totalPages;
+}
+
+async function canvasFromElement(element) {
+  await document.fonts?.ready;
+
+  return html2canvas(element, {
+    backgroundColor: "#f6f0e8",
+    height: XHS_HEIGHT,
+    logging: false,
+    scale: 1,
+    useCORS: false,
+    width: XHS_WIDTH,
+    windowHeight: XHS_HEIGHT,
+    windowWidth: XHS_WIDTH,
+  });
+}
+
+async function createXhsImages() {
+  const exportHost = document.createElement("div");
+
+  exportHost.className = "xhs-export-host";
+  document.body.append(exportHost);
+
+  try {
+    const contentPages = buildXhsContentPages(exportHost);
+    const totalPages = refreshXhsPageNumbers(contentPages);
+    const cover = createXhsCover(totalPages);
+
+    exportHost.prepend(cover);
+
+    const pages = [cover, ...contentPages];
+    const canvases = [];
+
+    for (const page of pages) {
+      canvases.push(await canvasFromElement(page));
+    }
+
+    return canvases;
+  } finally {
+    exportHost.remove();
+  }
+}
+
+function downloadCanvas(canvas, filename) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        reject(new Error("图片生成失败"));
+        return;
+      }
+
+      const link = document.createElement("a");
+      const url = URL.createObjectURL(blob);
+
+      link.download = filename;
+      link.href = url;
+      link.click();
+      window.setTimeout(() => {
+        URL.revokeObjectURL(url);
+        resolve();
+      }, 160);
+    }, "image/png");
+  });
+}
+
 titleInput.addEventListener("input", () => {
   draft.title = titleInput.value.trim() || "GPT 对话精选";
   syncHeadings();
@@ -472,6 +815,28 @@ downloadButton.addEventListener("click", async () => {
   }
 });
 
+xhsDownloadButton.addEventListener("click", async () => {
+  try {
+    xhsDownloadButton.disabled = true;
+    showToast("正在生成小红书图集，请稍候");
+
+    const canvases = await createXhsImages();
+    const baseName = buildFileSafeName(draft.title);
+
+    for (let index = 0; index < canvases.length; index += 1) {
+      const suffix = index === 0 ? "cover" : `content-${String(index).padStart(2, "0")}`;
+      await downloadCanvas(canvases[index], `${baseName}-xhs-${suffix}.png`);
+    }
+
+    showToast(`已下载 ${canvases.length} 张小红书图片`);
+  } catch (error) {
+    console.error(error);
+    showToast(`小红书图集生成失败：${error.message}`);
+  } finally {
+    xhsDownloadButton.disabled = false;
+  }
+});
+
 async function initialize() {
   await loadDraft();
   titleInput.value = draft.title;
@@ -479,6 +844,10 @@ async function initialize() {
   syncHeadings();
   renderTurns();
   updatePrivacyScan();
+
+  if (new URLSearchParams(location.search).get("mode") === "xhs" || draft.mode === "xhs") {
+    showToast("已进入小红书图集模式，可先检查内容再下载");
+  }
 }
 
 initialize();

@@ -4,6 +4,7 @@ const statusDetail = document.querySelector("#statusDetail");
 const selectedCount = document.querySelector("#selectedCount");
 const toggleButton = document.querySelector("#toggleButton");
 const previewButton = document.querySelector("#previewButton");
+const xhsButton = document.querySelector("#xhsButton");
 const clearButton = document.querySelector("#clearButton");
 
 let currentTabId = null;
@@ -20,6 +21,7 @@ function updateControls(status) {
   selectedCount.textContent = String(status.selectedCount);
   toggleButton.textContent = selectorEnabled ? "退出选择模式" : "开始选择";
   previewButton.disabled = status.selectedCount === 0;
+  xhsButton.disabled = status.selectedCount === 0;
   clearButton.disabled = status.selectedCount === 0;
 }
 
@@ -39,6 +41,7 @@ async function sendMessage(type) {
 function disableControls() {
   toggleButton.disabled = true;
   previewButton.disabled = true;
+  xhsButton.disabled = true;
   clearButton.disabled = true;
 }
 
@@ -90,7 +93,12 @@ clearButton.addEventListener("click", async () => {
   }
 });
 
-previewButton.addEventListener("click", async () => {
+function getDraftTitle(turns) {
+  const firstQuestion = turns.find((turn) => turn.role === "user")?.content || "";
+  return firstQuestion.replace(/\s+/g, " ").slice(0, 42) || "GPT 对话精选";
+}
+
+async function openPreview(mode = "long") {
   try {
     const { turns } = await sendMessage("GET_SELECTED_TURNS");
 
@@ -101,18 +109,22 @@ previewButton.addEventListener("click", async () => {
 
     await chrome.storage.local.set({
       shareDraft: {
-        title: "GPT 对话精选",
-        subtitle: "整理成适合转发阅读的长截图",
+        title: mode === "xhs" ? getDraftTitle(turns) : "GPT 对话精选",
+        subtitle: mode === "xhs" ? "AI 对话精华 · 小红书图文卡片" : "整理成适合转发阅读的长截图",
         turns,
+        mode,
         updatedAt: new Date().toISOString(),
       },
     });
 
-    await chrome.tabs.create({ url: chrome.runtime.getURL("preview/preview.html") });
+    await chrome.tabs.create({ url: chrome.runtime.getURL(`preview/preview.html?mode=${mode}`) });
     window.close();
   } catch {
     showActionError();
   }
-});
+}
+
+previewButton.addEventListener("click", () => openPreview("long"));
+xhsButton.addEventListener("click", () => openPreview("xhs"));
 
 initialize();

@@ -134,6 +134,14 @@ button:disabled {
   background: #72492b;
 }
 
+.xhs {
+  background: linear-gradient(135deg, #111827, #2563eb);
+}
+
+.xhs:hover:not(:disabled) {
+  background: linear-gradient(135deg, #0b1220, #1d4ed8);
+}
+
 .secondary {
   background: #e8ded2;
   color: #4a433c;
